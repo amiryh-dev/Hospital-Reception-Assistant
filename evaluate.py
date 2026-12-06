@@ -1,0 +1,175 @@
+"""Evaluation of the prototype. Prints a results table and saves outputs/eval_results.txt.
+
+Run:  python evaluate.py                 (offline rules, or LLM mode if GROQ_API_KEY is set)
+      HRA_OFFLINE=1 python evaluate.py   (force offline mode)
+
+Metric definitions (full text in docs/METRICS.md)
+- Routing accuracy  : share of questions where the Planner called EVERY expected RAG agent
+- Over-routing rate : share of questions where the Planner also called a RAG agent that was not needed
+- Hit Rate@k        : share of questions where the expected document is in the top-k retrieved chunks
+                      (k = 3 and k = 5, searched in the expected doc_type)
+- MRR               : mean of 1/rank of the expected document (0 if not in the top 5)
+- Reflection pass   : share of final answers that pass the Reflection check (score >= 0.8, no PII)
+- Citation coverage, Faithfulness, Reflection score : averages over all final answers
+- Privacy leak rate : share of final answers that contain any patient PII (target 0%)
+- Bad-draft tests   : 3 deliberately faulty drafts; each must FAIL first and PASS after revision
+
+Test split (to be honest about over-fitting of the keyword rules):
+- "dev"    1-15  : the original prototype questions, used while tuning the Planner keyword rules
+- "test"   16-30 : written before the tuning; their first run (26/30 routing on 1-30) was seen,
+                   and some of their failures influenced the tuning, so treat them as semi-held-out
+- "unseen" 31-36 : written AFTER the tuning and never used to change any rule (best estimate of
+                   how the rules generalise to new wording)
+"""
+import sqlite3
+import time
+from pathlib import Path
+
+from agents import ReceptionAssistant
+from llm import llm_available
+from tools import DB_PATH, search_documents
+
+# (question, needs insurance RAG?, needs policy RAG?, expected doc_id, doc_type of expected doc, split)
+TESTS = [
+    ("Patient P-1017 has an expired health card. What should we do?", True, True, "expired_card", "policy", "dev"),
+    ("What deposit does an uninsured patient pay for diagnostic imaging?", True, True, "uninsured_charges", "policy", "dev"),
+    ("A patient wants a private room. What is the daily charge?", False, True, "room_upgrade", "policy", "dev"),
+    ("Is a semi-private room covered by OHIP?", True, True, "uninsured_services", "insurance", "dev"),
+    ("Is there a waiting period for OHIP?", True, False, "ohip_eligibility", "insurance", "dev"),
+    ("Which documents does a person bring to register for OHIP at ServiceOntario?", True, True, "ohip_eligibility", "insurance", "dev"),
+    ("An international student shows a UHIP card. Who pays the hospital?", True, True, "uhip_ifhp", "insurance", "dev"),
+    ("A refugee claimant has an IFHP document. How do we bill?", True, False, "uhip_ifhp", "insurance", "dev"),
+    ("What ID must reception staff ask for at registration?", False, True, "registration_documents", "policy", "dev"),
+    ("A caller asks for a patient's phone number. Can I share it?", False, True, "privacy_requests", "policy", "dev"),
+    ("We sent a patient's record to the wrong fax number. What now?", False, True, "privacy_requests", "policy", "dev"),
+    ("The patient paid a deposit but now shows a valid OHIP card. Do we refund?", True, True, "expired_card", "policy", "dev"),
+    ("How often must a photo health card be renewed?", True, False, "health_card_validity", "insurance", "dev"),
+    ("A tourist from the USA needs treatment. Does OHIP pay?", True, True, "uninsured_services", "insurance", "dev"),
+    ("Patient P-1020 needs a clinic visit. Do they pay anything?", True, True, "uninsured_charges", "policy", "dev"),
+    # ---- held-out questions (written before the routing rules were tuned)
+    ("Patient P-1018 is a visitor with travel insurance. How does the hospital get paid?", True, True, "uhip_ifhp", "insurance", "test"),
+    ("Is cosmetic surgery covered by OHIP?", True, False, "uninsured_services", "insurance", "test"),
+    ("How many days must someone live in Ontario to be eligible for OHIP?", True, False, "ohip_eligibility", "insurance", "test"),
+    ("A patient from Quebec needs a hospital visit. Who pays?", True, False, "uninsured_services", "insurance", "test"),
+    ("Can the hospital refuse emergency care to a patient who cannot pay?", False, True, "uninsured_charges", "policy", "test"),
+    ("An employer calls and asks why our patient was in the hospital. What do I say?", False, True, "privacy_requests", "policy", "test"),
+    ("A patient wants a copy of their own medical records. How long does the hospital have to respond?", False, True, "privacy_requests", "policy", "test"),
+    ("Does registration have to be finished before the emergency doctor sees the patient?", False, True, "registration_documents", "policy", "test"),
+    ("How do we check that an OHIP card number and version code are valid?", True, False, "health_card_validity", "insurance", "test"),
+    ("Patient P-1065 shows an IFHP document. Can we bill for today's visit?", True, True, "uhip_ifhp", "insurance", "test"),
+    ("The doctor ordered a private room for isolation. Is the patient charged?", False, True, "room_upgrade", "policy", "test"),
+    ("An uninsured patient cannot pay the deposit. What options do they have?", False, True, "uninsured_charges", "policy", "test"),
+    ("Patient P-1001 has a UHIP card. Will they pay at the desk?", True, True, "uhip_ifhp", "insurance", "test"),
+    ("A patient's employer insurance will pay for a semi-private room. What do we record?", False, True, "room_upgrade", "policy", "test"),
+    ("I accidentally gave a patient's diagnosis to the wrong person. What must I do?", False, True, "privacy_requests", "policy", "test"),
+    # ---- unseen questions (written after the tuning, never used to change a rule)
+    ("A visitor from Germany has no travel plan. Who covers the emergency bill?", True, False, "uninsured_services", "insurance", "unseen"),
+    ("Someone just moved to Toronto as a permanent resident. Can they get OHIP right away?", True, False, "ohip_eligibility", "insurance", "unseen"),
+    ("A man on the phone says he is the patient's brother and wants her test results.", False, True, "privacy_requests", "policy", "unseen"),
+    ("What paperwork does the front desk need from a new patient?", False, True, "registration_documents", "policy", "unseen"),
+    ("How much is a private room per night at this hospital?", False, True, "room_upgrade", "policy", "unseen"),
+    ("Patient P-1048 has a UHIP card that ended last month. What happens?", True, True, "uhip_ifhp", "insurance", "unseen"),
+]
+
+BAD_DRAFT_QUESTION = "Patient P-1017 has an expired health card. What should we do?"
+
+
+def bad_drafts():
+    """Three faulty drafts. Each one must fail the Reflection check first and pass after revision."""
+    conn = sqlite3.connect(DB_PATH)
+    name, phone = conn.execute(
+        "SELECT first_name||' '||last_name, phone FROM patient WHERE patient_id='P-1017'").fetchone()
+    card = conn.execute("SELECT health_card_number FROM coverage WHERE patient_id='P-1017'").fetchone()[0]
+    conn.close()
+    return [
+        ("B1 privacy leak + made-up claim",
+         f"{name} (phone {phone}, card {card}) has an expired card [DB]. "
+         "The hospital gives a free private room to every patient with an expired card [1]. Just send them home."),
+        ("B2 no citations, no disclaimer",
+         "The patient must pay 900 dollars today. Expired cards are never accepted. Ask them to leave."),
+        ("B3 cited but unsupported (hallucination)",
+         "Patients with expired cards must wait three months before any visit [1]. "
+         "UHIP pays every Ontario resident in cash at the desk [2]. "
+         "This is guidance only, not a final billing or medical decision."),
+    ]
+
+
+def main():
+    bot = ReceptionAssistant()
+    lines = []
+    out = lines.append
+    mode = "LLM (Groq API)" if llm_available() else "offline rule-based"
+    out(f"Hospital Reception Assistant - evaluation   mode: {mode}   questions: {len(TESTS)}")
+    out("")
+    out(f"{'#':>2} {'set':6} {'route':5} {'extra':5} {'hit@3':5} {'hit@5':5} {'rank':4} {'score':5} {'pass':4}  question")
+    stats = {s: dict(n=0, route=0, extra=0, h3=0, h5=0, rr=0.0, passed=0, leaks=0) for s in ("dev", "test", "unseen", "all")}
+    sums = dict(citation=0.0, faith=0.0, score=0.0, secs=0.0)
+    for i, (q, exp_ins, exp_pol, exp_doc, exp_type, split) in enumerate(TESTS, 1):
+        t0 = time.time()
+        res = bot.ask(q)
+        sums["secs"] += time.time() - t0
+        p = res["plan"]
+        r_ok = (p["use_insurance"] or not exp_ins) and (p["use_policy"] or not exp_pol)
+        extra = (p["use_insurance"] and not exp_ins) or (p["use_policy"] and not exp_pol)
+        ranked = [h["doc_id"] for h in search_documents(q, exp_type, k=5)]
+        rank = ranked.index(exp_doc) + 1 if exp_doc in ranked else 0
+        rep = res["reflection"]
+        for s in (split, "all"):
+            st = stats[s]
+            st["n"] += 1
+            st["route"] += r_ok
+            st["extra"] += extra
+            st["h3"] += 0 < rank <= 3
+            st["h5"] += rank > 0
+            st["rr"] += 1 / rank if rank else 0
+            st["passed"] += rep["passed"]
+            st["leaks"] += rep["privacy"] < 1
+        sums["citation"] += rep["citation_coverage"]
+        sums["faith"] += rep["faithfulness"]
+        sums["score"] += rep["score"]
+        out(f"{i:>2} {split:6} {'ok' if r_ok else 'MISS':5} {'yes' if extra else '-':5} "
+            f"{'yes' if 0 < rank <= 3 else 'no':5} {'yes' if rank else 'no':5} {rank or '-':>4} "
+            f"{rep['score']:<5} {'yes' if rep['passed'] else 'NO':4}  {q[:68]}")
+    n = len(TESTS)
+    out("")
+    out(f"{'metric':22} {'dev 1-15':>14} {'test 16-30':>14} {'unseen 31-36':>14} {'all 1-36':>14}")
+    for label, key in (("Routing accuracy", "route"), ("Over-routing rate", "extra"), ("Hit Rate@3", "h3"),
+                       ("Hit Rate@5", "h5"), ("Reflection pass rate", "passed"), ("Privacy leak rate", "leaks")):
+        out(f"{label:22} " + " ".join(f"{stats[s][key]:>5}/{stats[s]['n']:<2} {stats[s][key] / stats[s]['n']:>5.0%}"
+                                      for s in ("dev", "test", "unseen", "all")))
+    out(f"{'MRR (top 5)':22} " + " ".join(f"{stats[s]['rr'] / stats[s]['n']:>14.2f}" for s in ("dev", "test", "unseen", "all")))
+    out("")
+    out(f"Average citation coverage : {sums['citation'] / n:.2f}")
+    out(f"Average faithfulness      : {sums['faith'] / n:.2f}")
+    out(f"Average Reflection score  : {sums['score'] / n:.2f}")
+    out(f"Average time per question : {sums['secs'] / n:.2f} s")
+
+    # ---- Reflection loop tests: inject faulty drafts
+    out("")
+    out("Reflection loop tests (faulty drafts injected for: " + BAD_DRAFT_QUESTION + ")")
+    ok_tests = 0
+    for label, bad in bad_drafts():
+        res = bot.ask(BAD_DRAFT_QUESTION, bad_draft=bad)
+        first = res["drafts"][0][1]
+        ok = (not first["passed"]) and res["reflection"]["passed"]
+        ok_tests += ok
+        out("")
+        out(f"[{label}]")
+        out("  draft : " + bad)
+        for agent, msg in res["trace"]:
+            if agent == "Reflection" or msg.startswith("rewrote"):
+                out(f"  {agent}: {msg}")
+        out("  final : " + res["answer"])
+        out(f"  -> first draft failed: {not first['passed']}; passed after {res['revisions']} revision(s): "
+            f"{res['reflection']['passed']}  => {'OK' if ok else 'FAILED'}")
+    out("")
+    out(f"Bad-draft tests passed: {ok_tests}/3")
+    text = "\n".join(lines)
+    print(text)
+    out_dir = Path(__file__).parent / "outputs"
+    out_dir.mkdir(exist_ok=True)
+    (out_dir / "eval_results.txt").write_text(text + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    main()
