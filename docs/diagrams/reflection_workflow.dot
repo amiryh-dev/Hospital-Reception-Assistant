@@ -1,0 +1,16 @@
+digraph reflection {
+  graph [rankdir=TB, fontname="Helvetica", label="Reflection agent workflow (max 2 rewrites)", labelloc=t, fontsize=16, pad=0.3];
+  node [shape=box, style="rounded,filled", fillcolor="#ffffff", fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=9];
+  start [label="Draft answer + numbered sources\nfrom Planner", shape=ellipse, fillcolor="#e8f0fe"];
+  m [label="Compute metrics\ncitation_coverage · faithfulness (word overlap >= 50%)\nprivacy (PII list + card regex) · disclaimer\nscore = mean(citation, faithfulness, disclaimer)"];
+  dec [label="score >= 0.8\nAND privacy = 1?", shape=diamond, fillcolor="#fff3cd"];
+  ok [label="Show answer + sources\n+ scores + trace; log it", shape=ellipse, fillcolor="#d1e7dd"];
+  lim [label="attempt = 3?", shape=diamond, fillcolor="#fff3cd"];
+  rev [label="revise()\nLLM mode: rewrite with feedback\noffline: drop unsupported/uncited\nsentences, mask PII, add disclaimer"];
+  short [label="<= 1 sentence left?", shape=diamond, fillcolor="#fff3cd"];
+  re [label="Planner rewrites from\nverified sources"];
+  warn [label="Show best draft with a\nwarning (not passed)", shape=ellipse, fillcolor="#f8d7da"];
+  start -> m -> dec; dec -> ok [label="yes"]; dec -> lim [label="no"];
+  lim -> warn [label="yes"]; lim -> rev [label="no"]; rev -> short; short -> re [label="yes"]; short -> m [label="no"]; re -> m;
+}

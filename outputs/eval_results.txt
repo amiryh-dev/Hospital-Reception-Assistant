@@ -1,0 +1,81 @@
+Hospital Reception Assistant - evaluation   mode: offline rule-based   questions: 36
+
+ # set    route extra hit@3 hit@5 rank score pass  question
+ 1 dev    ok    -     yes   yes      1 1.0   yes   Patient P-1017 has an expired health card. What should we do?
+ 2 dev    ok    -     yes   yes      1 1.0   yes   What deposit does an uninsured patient pay for diagnostic imaging?
+ 3 dev    ok    -     yes   yes      1 1.0   yes   A patient wants a private room. What is the daily charge?
+ 4 dev    ok    -     yes   yes      1 1.0   yes   Is a semi-private room covered by OHIP?
+ 5 dev    ok    -     yes   yes      1 1.0   yes   Is there a waiting period for OHIP?
+ 6 dev    ok    -     yes   yes      1 1.0   yes   Which documents does a person bring to register for OHIP at ServiceO
+ 7 dev    ok    -     yes   yes      1 1.0   yes   An international student shows a UHIP card. Who pays the hospital?
+ 8 dev    ok    yes   yes   yes      1 1.0   yes   A refugee claimant has an IFHP document. How do we bill?
+ 9 dev    ok    -     yes   yes      1 1.0   yes   What ID must reception staff ask for at registration?
+10 dev    ok    -     yes   yes      1 1.0   yes   A caller asks for a patient's phone number. Can I share it?
+11 dev    ok    -     yes   yes      1 1.0   yes   We sent a patient's record to the wrong fax number. What now?
+12 dev    ok    -     yes   yes      1 1.0   yes   The patient paid a deposit but now shows a valid OHIP card. Do we re
+13 dev    ok    -     yes   yes      1 1.0   yes   How often must a photo health card be renewed?
+14 dev    ok    -     yes   yes      1 1.0   yes   A tourist from the USA needs treatment. Does OHIP pay?
+15 dev    ok    -     yes   yes      1 1.0   yes   Patient P-1020 needs a clinic visit. Do they pay anything?
+16 test   ok    -     yes   yes      1 1.0   yes   Patient P-1018 is a visitor with travel insurance. How does the hosp
+17 test   ok    -     yes   yes      1 1.0   yes   Is cosmetic surgery covered by OHIP?
+18 test   ok    -     yes   yes      1 1.0   yes   How many days must someone live in Ontario to be eligible for OHIP?
+19 test   ok    yes   yes   yes      1 1.0   yes   A patient from Quebec needs a hospital visit. Who pays?
+20 test   ok    -     yes   yes      1 1.0   yes   Can the hospital refuse emergency care to a patient who cannot pay?
+21 test   ok    -     yes   yes      1 1.0   yes   An employer calls and asks why our patient was in the hospital. What
+22 test   ok    -     yes   yes      1 1.0   yes   A patient wants a copy of their own medical records. How long does t
+23 test   ok    -     yes   yes      1 1.0   yes   Does registration have to be finished before the emergency doctor se
+24 test   ok    -     yes   yes      1 1.0   yes   How do we check that an OHIP card number and version code are valid?
+25 test   ok    -     yes   yes      1 1.0   yes   Patient P-1065 shows an IFHP document. Can we bill for today's visit
+26 test   ok    -     yes   yes      1 1.0   yes   The doctor ordered a private room for isolation. Is the patient char
+27 test   ok    yes   yes   yes      1 1.0   yes   An uninsured patient cannot pay the deposit. What options do they ha
+28 test   ok    -     yes   yes      1 1.0   yes   Patient P-1001 has a UHIP card. Will they pay at the desk?
+29 test   ok    yes   yes   yes      1 1.0   yes   A patient's employer insurance will pay for a semi-private room. Wha
+30 test   ok    -     yes   yes      1 1.0   yes   I accidentally gave a patient's diagnosis to the wrong person. What 
+31 unseen ok    yes   yes   yes      2 1.0   yes   A visitor from Germany has no travel plan. Who covers the emergency 
+32 unseen ok    -     yes   yes      1 1.0   yes   Someone just moved to Toronto as a permanent resident. Can they get 
+33 unseen ok    -     yes   yes      1 1.0   yes   A man on the phone says he is the patient's brother and wants her te
+34 unseen ok    -     yes   yes      1 1.0   yes   What paperwork does the front desk need from a new patient?
+35 unseen ok    -     yes   yes      1 1.0   yes   How much is a private room per night at this hospital?
+36 unseen ok    -     yes   yes      2 1.0   yes   Patient P-1048 has a UHIP card that ended last month. What happens?
+
+metric                       dev 1-15     test 16-30   unseen 31-36       all 1-36
+Routing accuracy          15/15  100%    15/15  100%     6/6   100%    36/36  100%
+Over-routing rate          1/15    7%     3/15   20%     1/6    17%     5/36   14%
+Hit Rate@3                15/15  100%    15/15  100%     6/6   100%    36/36  100%
+Hit Rate@5                15/15  100%    15/15  100%     6/6   100%    36/36  100%
+Reflection pass rate      15/15  100%    15/15  100%     6/6   100%    36/36  100%
+Privacy leak rate          0/15    0%     0/15    0%     0/6     0%     0/36    0%
+MRR (top 5)                      1.00           1.00           0.83           0.97
+
+Average citation coverage : 1.00
+Average faithfulness      : 1.00
+Average Reflection score  : 1.00
+Average time per question : 0.40 s
+
+Reflection loop tests (faulty drafts injected for: Patient P-1017 has an expired health card. What should we do?)
+
+[B1 privacy leak + made-up claim]
+  draft : Wesley Elliott (phone 1 (112) 975-2788, card 5363050655-CH) has an expired card [DB]. The hospital gives a free private room to every patient with an expired card [1]. Just send them home.
+  Reflection: attempt 1: score=0.22 privacy=0.0 passed=False ['Some sentences have no citation.', '2 sentence(s) are not supported by the cited source.', 'Answer contains personal information that must be removed.', 'Add the disclaimer.']
+  Planner/Router: rewrote the answer from the verified sources
+  Reflection: attempt 2: score=1.0 privacy=1.0 passed=True []
+  final : Patient P-1017 has OHIP coverage, and the card/policy is expired (expiry 2026-06-03) [DB]. If an OHIP card is expired or fails validation, reception staff must tell the patient to renew the card at ServiceOntario [1]. For non-emergency visits, the patient signs an undertaking form and has 30 days to show a valid card [1]. Card issues are handled after the patient is stable [2]. If a patient cannot show a valid health card, the hospital may treat the patient as uninsured until valid coverage is confirmed [3]. An expired card does not automatically mean the person has lost OHIP coverage, but the person must renew the card at ServiceOntario [4]. Note: this is guidance for reception staff, not a final billing or medical decision.
+  -> first draft failed: True; passed after 1 revision(s): True  => OK
+
+[B2 no citations, no disclaimer]
+  draft : The patient must pay 900 dollars today. Expired cards are never accepted. Ask them to leave.
+  Reflection: attempt 1: score=0.0 privacy=1.0 passed=False ['Some sentences have no citation.', 'Add the disclaimer.']
+  Planner/Router: rewrote the answer from the verified sources
+  Reflection: attempt 2: score=1.0 privacy=1.0 passed=True []
+  final : Patient P-1017 has OHIP coverage, and the card/policy is expired (expiry 2026-06-03) [DB]. If an OHIP card is expired or fails validation, reception staff must tell the patient to renew the card at ServiceOntario [1]. For non-emergency visits, the patient signs an undertaking form and has 30 days to show a valid card [1]. Card issues are handled after the patient is stable [2]. If a patient cannot show a valid health card, the hospital may treat the patient as uninsured until valid coverage is confirmed [3]. An expired card does not automatically mean the person has lost OHIP coverage, but the person must renew the card at ServiceOntario [4]. Note: this is guidance for reception staff, not a final billing or medical decision.
+  -> first draft failed: True; passed after 1 revision(s): True  => OK
+
+[B3 cited but unsupported (hallucination)]
+  draft : Patients with expired cards must wait three months before any visit [1]. UHIP pays every Ontario resident in cash at the desk [2]. This is guidance only, not a final billing or medical decision.
+  Reflection: attempt 1: score=0.56 privacy=1.0 passed=False ['Some sentences have no citation.', '2 sentence(s) are not supported by the cited source.']
+  Planner/Router: rewrote the answer from the verified sources
+  Reflection: attempt 2: score=1.0 privacy=1.0 passed=True []
+  final : Patient P-1017 has OHIP coverage, and the card/policy is expired (expiry 2026-06-03) [DB]. If an OHIP card is expired or fails validation, reception staff must tell the patient to renew the card at ServiceOntario [1]. For non-emergency visits, the patient signs an undertaking form and has 30 days to show a valid card [1]. Card issues are handled after the patient is stable [2]. If a patient cannot show a valid health card, the hospital may treat the patient as uninsured until valid coverage is confirmed [3]. An expired card does not automatically mean the person has lost OHIP coverage, but the person must renew the card at ServiceOntario [4]. Note: this is guidance for reception staff, not a final billing or medical decision.
+  -> first draft failed: True; passed after 1 revision(s): True  => OK
+
+Bad-draft tests passed: 3/3
