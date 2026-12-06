@@ -1,0 +1,4 @@
+# Optional: only for crew.py (the CrewAI version). Not needed for app.py / Streamlit Cloud.
+-r requirements.txt
+crewai>=1.0
+litellm>=1.50        # needed: CrewAI talks to Groq through LiteLLM ("groq/<model>" strings)
