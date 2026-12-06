@@ -1,0 +1,31 @@
+digraph er {
+  graph [rankdir=LR, fontname="Helvetica", label="Knowledge base and data model (ER)", labelloc=t, fontsize=16, pad=0.3, nodesep=0.6];
+  node [shape=plain, fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=9];
+  patient [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#fde2e4"><b>patient</b> (hospital.db)</td></tr>
+   <tr><td align="left"><u>patient_id</u> TEXT PK</td></tr><tr><td align="left">first_name, last_name TEXT (PII)</td></tr>
+   <tr><td align="left">birth_date TEXT (PII)</td></tr><tr><td align="left">sex TEXT</td></tr>
+   <tr><td align="left">phone, address, city, postal_code (PII)</td></tr><tr><td align="left">language TEXT</td></tr></table>>];
+  coverage [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#fde2e4"><b>coverage</b> (hospital.db)</td></tr>
+   <tr><td align="left">patient_id TEXT FK</td></tr><tr><td align="left">coverage_type: OHIP | UHIP | IFHP |<br/>PRIVATE_TRAVEL | UNINSURED</td></tr>
+   <tr><td align="left">health_card_number TEXT (PII)</td></tr><tr><td align="left">card_expiry TEXT</td></tr>
+   <tr><td align="left">insurer TEXT</td></tr><tr><td align="left">resident_since TEXT</td></tr></table>>];
+  encounter [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#fde2e4"><b>encounter</b> (hospital.db)</td></tr>
+   <tr><td align="left"><u>encounter_id</u> INTEGER PK</td></tr><tr><td align="left">patient_id TEXT FK</td></tr>
+   <tr><td align="left">visit_date TEXT</td></tr><tr><td align="left">department TEXT</td></tr><tr><td align="left">reason TEXT</td></tr></table>>];
+  chunk [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#dbe9ff"><b>hospital_docs chunk</b> (ChromaDB)</td></tr>
+   <tr><td align="left"><u>id</u> = doc_id#n</td></tr><tr><td align="left">document: title + section + body</td></tr>
+   <tr><td align="left">embedding: 384-d (MiniLM)</td></tr><tr><td align="left">meta: doc_id, title, section,</td></tr>
+   <tr><td align="left">doc_type (insurance|policy), source, body</td></tr></table>>];
+  qlog [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#eeeeee"><b>query_log</b> (logs.db)</td></tr>
+   <tr><td align="left"><u>id</u> INTEGER PK</td></tr><tr><td align="left">asked_at, question, plan (JSON)</td></tr>
+   <tr><td align="left">agents (JSON), answer</td></tr><tr><td align="left">reflection_score, privacy</td></tr>
+   <tr><td align="left">passed, revisions</td></tr></table>>];
+  view [label=<<table border="0" cellborder="1" cellspacing="0" cellpadding="4"><tr><td bgcolor="#d1e7dd"><b>lookup result</b> (tool output, no PII)</td></tr>
+   <tr><td align="left">patient_id, found, coverage_type</td></tr><tr><td align="left">card_status (valid|expired|no card)</td></tr>
+   <tr><td align="left">card_expiry, insurer, last_visit</td></tr></table>>];
+  patient -> coverage [label="1 : 1", arrowhead=none];
+  patient -> encounter [label="1 : N", arrowhead=crow];
+  coverage -> view [label="read-only query", style=dashed];
+  encounter -> view [label="MAX(visit_date)", style=dashed];
+}

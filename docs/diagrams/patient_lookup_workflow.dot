@@ -1,0 +1,13 @@
+digraph lookup {
+  graph [rankdir=TB, fontname="Helvetica", label="Patient Lookup agent workflow (tool-using agent)", labelloc=t, fontsize=16, pad=0.3];
+  node [shape=box, style="rounded,filled", fillcolor="#ffffff", fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=9];
+  a [label="patient_id from Planner\n(e.g. P-1017)", shape=ellipse, fillcolor="#e8f0fe"];
+  b [label="Open hospital.db read-only\n(mode=ro)"];
+  c [label="Fixed parameterised query\ncoverage + MAX(encounter.visit_date)\n(no name, address, phone, DOB)"];
+  d [label="Found?", shape=diamond, fillcolor="#fff3cd"];
+  e [label="{found: false}"];
+  f [label="card_status = valid / expired / no card\n(compare expiry with fixed TODAY 2026-11-20)"];
+  g [label="Return minimum facts -> sentence with [DB] citation", shape=ellipse, fillcolor="#d1e7dd"];
+  a -> b -> c -> d; d -> e [label="no"]; d -> f [label="yes"]; f -> g; e -> g;
+}
