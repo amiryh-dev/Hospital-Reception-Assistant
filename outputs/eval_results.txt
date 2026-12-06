@@ -50,7 +50,7 @@ MRR (top 5)                      1.00           1.00           0.83           0.
 Average citation coverage : 1.00
 Average faithfulness      : 1.00
 Average Reflection score  : 1.00
-Average time per question : 0.40 s
+Average time per question : 0.29 s
 
 Reflection loop tests (faulty drafts injected for: Patient P-1017 has an expired health card. What should we do?)
 
@@ -79,3 +79,12 @@ Reflection loop tests (faulty drafts injected for: Patient P-1017 has an expired
   -> first draft failed: True; passed after 1 revision(s): True  => OK
 
 Bad-draft tests passed: 3/3
+
+Extra checks (citation layout and unknown patient)
+[E1 correct answer, citations after the period -> passes first time] => OK
+  score=1.0 citation=1.0 faithfulness=1.0
+[E2 made-up claim, citations after the period -> rejected] => OK
+  score=0.67 faithfulness=0.0
+[E3 unknown patient P-9999 -> 'no record found', check ID / register] => OK
+  No record was found for patient P-9999 in the hospital database; staff should check the ID with the patient or register them as a new patient [DB]. Reception staff ask every patient for a valid government health card (OHIP, UHIP card, IFHP document or out-of-province card) and one photo ID [1]. Staff confirm the patient's name, date of birth and address with the patient, and they validate the OHIP card number and version code using the electronic health card validation system [1]. Note: this is guidance for reception staff, not a final billing or medical decision.
+Extra checks passed: 3/3

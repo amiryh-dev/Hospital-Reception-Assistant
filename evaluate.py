@@ -13,6 +13,9 @@ Metric definitions (full text in docs/METRICS.md)
 - Citation coverage, Faithfulness, Reflection score : averages over all final answers
 - Privacy leak rate : share of final answers that contain any patient PII (target 0%)
 - Bad-draft tests   : 3 deliberately faulty drafts; each must FAIL first and PASS after revision
+- Extra checks      : (added after the live test) a correct answer whose citations come AFTER the period must
+                      pass at once, the same layout must not rescue a made-up claim, and an unknown patient ID
+                      must give "no record found" (check the ID / register) and nothing about the card
 
 Test split (to be honest about over-fitting of the keyword rules):
 - "dev"    1-15  : the original prototype questions, used while tuning the Planner keyword rules
@@ -94,6 +97,33 @@ def bad_drafts():
     ]
 
 
+UNKNOWN_PATIENT_QUESTION = "Patient P-9999 has an expired health card. What should we do?"
+
+
+def extra_checks(bot):
+    """Returns a list of (label, ok, detail). Uses the real sources of the privacy question."""
+    from tools import search_documents as sd
+    privacy = sd("A caller asks for a patient's phone number. Can I share it?", "policy", k=1)[0]["text"]
+    src = {"1": privacy}
+    good = ("Staff must not give a patient's address, phone number, diagnosis or visit history to callers "
+            "without the patient's consent. [1] Staff should direct such requests to the Privacy Office. [1] "
+            "Note: this is guidance for reception staff, not a final billing or medical decision.")
+    bad = ("The hospital gives a free private room to every patient. [1] Just send them home. [1] "
+           "Note: this is guidance for reception staff, not a final billing or medical decision.")
+    g, b = bot.reflection.evaluate(good, src), bot.reflection.evaluate(bad, src)
+    res = bot.ask(UNKNOWN_PATIENT_QUESTION)
+    a = res["answer"].lower()
+    unk_ok = ("no record was found" in a and "register" in a and res["reflection"]["passed"]
+              and not any(w in a for w in ("serviceontario", "invalid", "expired", "uninsured")))
+    return [
+        ("E1 correct answer, citations after the period -> passes first time", g["passed"],
+         f"score={g['score']} citation={g['citation_coverage']} faithfulness={g['faithfulness']}"),
+        ("E2 made-up claim, citations after the period -> rejected", not b["passed"],
+         f"score={b['score']} faithfulness={b['faithfulness']}"),
+        ("E3 unknown patient P-9999 -> 'no record found', check ID / register", unk_ok, res["answer"]),
+    ]
+
+
 def main():
     bot = ReceptionAssistant()
     lines = []
@@ -164,6 +194,14 @@ def main():
             f"{res['reflection']['passed']}  => {'OK' if ok else 'FAILED'}")
     out("")
     out(f"Bad-draft tests passed: {ok_tests}/3")
+
+    out("")
+    out("Extra checks (citation layout and unknown patient)")
+    checks = extra_checks(bot)
+    for label, ok, detail in checks:
+        out(f"[{label}] => {'OK' if ok else 'FAILED'}")
+        out("  " + detail)
+    out(f"Extra checks passed: {sum(ok for _, ok, _ in checks)}/{len(checks)}")
     text = "\n".join(lines)
     print(text)
     out_dir = Path(__file__).parent / "outputs"

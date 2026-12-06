@@ -26,7 +26,8 @@ class PatientLookupAgent:
     @staticmethod
     def to_sentence(facts):
         if not facts.get("found"):
-            return f"No record was found for patient {facts['patient_id']} [DB]."
+            return (f"No record was found for patient {facts['patient_id']} in the hospital database; staff should "
+                    f"check the ID with the patient or register them as a new patient [DB].")
         ctype = facts["coverage_type"].replace("_", " ").title().replace("Ohip", "OHIP") \
             .replace("Uhip", "UHIP").replace("Ifhp", "IFHP")
         if facts["coverage_type"] == "UNINSURED":
@@ -105,22 +106,31 @@ class Planner:
         return {"patient_id": pid, "use_insurance": use_ins, "use_policy": use_pol,
                 "search_query": question, "mode": "rules"}
 
-    def write_answer(self, question, facts, hits):
-        """hits: list of chunks, numbered 1..n. Returns (answer, sources dict)."""
+    def write_answer(self, question, facts, hits, offline=False):
+        """hits: list of chunks, numbered 1..n. Returns (answer, sources dict).
+        offline=True forces the extractive writer (used as the safe last fallback of the Reflection loop)."""
         sources = {str(i + 1): h["text"] for i, h in enumerate(hits)}
         if facts:
             sources["DB"] = PatientLookupAgent.to_sentence(facts)
-        if llm_available():
+        not_found = bool(facts) and not facts.get("found")
+        # Unknown patient ID: answer is fixed and deterministic (no LLM), so it can never claim the card is
+        # invalid or send the patient to ServiceOntario. It only says "not found" + how to register.
+        if llm_available() and not offline and not not_found:
             out = call_llm(
-                "You help hospital reception staff in Ontario. Answer in 3-6 short sentences using ONLY "
-                "the numbered sources. Put a citation like [1] or [DB] at the end of every sentence. Never "
-                "include names, addresses, phone numbers, birth dates or health card numbers. End with: "
+                "You help hospital reception staff in Ontario. Answer in 3-6 short plain sentences (no lists, "
+                "no headings) using ONLY facts stated in the numbered sources, and reuse the sources' own "
+                "wording where you can. Do not add advice, examples or general knowledge that is not in a "
+                "source; if the sources do not answer the question, say so and suggest asking a supervisor. "
+                "Put a citation like [1] or [DB] before the period of every sentence (\"... 30 days [1].\"). "
+                "Never include names, addresses, phone numbers, birth dates or health card numbers. End with: "
                 + DISCLAIMER,
                 f"Question: {question}\n\nSources:\n{json.dumps(sources, indent=1)}")
             if out:
                 return out.strip(), sources
         # Offline: extractive answer = best sentences from the top chunks, each with its citation.
         qw = words(question)
+        if not_found:  # rank sentences about registering a new patient, not about the card in the question
+            qw = words("ask every patient for a valid government health card and one photo ID")
         if facts and facts.get("found"):
             qw |= words(facts.get("card_status", "") + " " + facts.get("coverage_type", ""))
             if facts.get("coverage_type") == "UNINSURED":
@@ -163,11 +173,20 @@ class ReceptionAssistant:
             trace.append(("Patient Lookup", f"SQL tool -> {facts}"))
         query = plan.get("search_query") or question
         hits = []
-        if plan["use_insurance"]:
+        if facts and not facts["found"]:
+            # Unknown ID: coverage rules do not apply to someone we have no record of. Only fetch the
+            # registration procedure, so staff can check the ID or register a new patient.
+            plan["use_insurance"], plan["use_policy"] = False, True
+            h = [x for x in self.policy.run("register a new patient: health card and photo ID", k=3)
+                 if x["doc_id"] == "registration_documents"][:1]
+            hits += h
+            trace.append(("Policy RAG", "patient not found -> registration policy: " +
+                          ", ".join(f"{x['chunk_id']} ({x['score']})" for x in h)))
+        elif plan["use_insurance"]:
             h = self.insurance.run(query, k=2)
             hits += h
             trace.append(("Insurance RAG", "ChromaDB -> " + ", ".join(f"{x['chunk_id']} ({x['score']})" for x in h)))
-        if plan["use_policy"]:
+        if plan["use_policy"] and not (facts and not facts["found"]):
             h = self.policy.run(query, k=2)
             hits += h
             trace.append(("Policy RAG", "ChromaDB -> " + ", ".join(f"{x['chunk_id']} ({x['score']})" for x in h)))
@@ -185,9 +204,15 @@ class ReceptionAssistant:
             if rep["passed"] or attempt == self.MAX_REVISIONS:
                 break
             answer = self.reflection.revise(answer, rep, sources)
+            last = attempt == self.MAX_REVISIONS - 1
             if len(split_sentences(answer)) <= 1:  # nothing trustworthy left -> Planner rewrites from sources
-                answer, sources = self.planner.write_answer(question, facts, hits)
+                answer, sources = self.planner.write_answer(question, facts, hits, offline=last)
                 trace.append(("Planner/Router", "rewrote the answer from the verified sources"))
+            elif last and not self.reflection.evaluate(answer, sources)["passed"]:
+                # the LLM rewrite is still not good enough and this is the last chance: use the
+                # extractive answer (every sentence copied from a source, so it is always supported)
+                answer, sources = self.planner.write_answer(question, facts, hits, offline=True)
+                trace.append(("Planner/Router", "rewrote the answer extractively from the verified sources"))
         return {"question": question, "plan": plan, "facts": facts, "hits": hits, "answer": answer,
                 "sources": sources, "reflection": reports[-1], "revisions": len(reports) - 1, "drafts": drafts,
                 "trace": trace}
