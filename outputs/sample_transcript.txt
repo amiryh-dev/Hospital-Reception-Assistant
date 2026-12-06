@@ -1,0 +1,110 @@
+==========================================================================================
+QUESTION: Patient P-1017 has an expired health card. What should we do and will they be charged?
+------------------------------------------------------------------------------------------
+  [Planner/Router] plan (rules): {"patient_id": "P-1017", "use_insurance": true, "use_policy": true}
+  [Patient Lookup] SQL tool -> {'patient_id': 'P-1017', 'found': True, 'coverage_type': 'OHIP', 'card_status': 'expired', 'card_expiry': '2026-06-03', 'insurer': [...]
+  [Insurance RAG] ChromaDB -> health_card_validity#2 (0.565), health_card_validity#1 (0.53)
+  [Policy RAG] ChromaDB -> expired_card#0 (0.659), expired_card#2 (0.615)
+  [Reflection] attempt 1: score=1.0 privacy=1.0 passed=True []
+------------------------------------------------------------------------------------------
+ANSWER:
+Patient P-1017 has OHIP coverage, and the card/policy is expired (expiry 2026-06-03) [DB].
+If an OHIP card is expired or fails validation, reception staff must tell the patient to
+renew the card at ServiceOntario [1]. For non-emergency visits, the patient signs an
+undertaking form and has 30 days to show a valid card [1]. Card issues are handled after
+the patient is stable [2]. If a patient cannot show a valid health card, the hospital may
+treat the patient as uninsured until valid coverage is confirmed [3]. An expired card does
+not automatically mean the person has lost OHIP coverage, but the person must renew the
+card at ServiceOntario [4]. Note: this is guidance for reception staff, not a final
+billing or medical decision.
+SOURCES:
+  [1] Policy REG-02: Expired or Invalid Health Card > Procedure  (score 0.659)
+  [2] Policy REG-02: Expired or Invalid Health Card > Emergency care  (score 0.615)
+  [3] Ontario Health Card Validity and Renewal (simplified summary) > Services when the card is not valid  (score 0.565)
+  [4] Ontario Health Card Validity and Renewal (simplified summary) > Expiry and renewal  (score 0.53)
+  [DB] synthetic patient database (minimum fields only)
+REFLECTION: score=1.0 citations=1.0 faithfulness=1.0 privacy=1.0 disclaimer=1.0 passed=True revisions=0
+==========================================================================================
+QUESTION: Patient P-1010 wants an MRI. What deposit do we take?
+------------------------------------------------------------------------------------------
+  [Planner/Router] plan (rules): {"patient_id": "P-1010", "use_insurance": true, "use_policy": true}
+  [Patient Lookup] SQL tool -> {'patient_id': 'P-1010', 'found': True, 'coverage_type': 'UNINSURED', 'card_status': 'no card', 'card_expiry': None, 'insurer': [...]
+  [Insurance RAG] ChromaDB -> uhip_ifhp#1 (0.218), uhip_ifhp#2 (0.213)
+  [Policy RAG] ChromaDB -> uninsured_charges#1 (0.538), room_upgrade#0 (0.318)
+  [Reflection] attempt 1: score=1.0 privacy=1.0 passed=True []
+------------------------------------------------------------------------------------------
+ANSWER:
+Patient P-1010 has no recorded insurance coverage (uninsured) [DB]. For non-emergency
+services, uninsured patients pay a deposit before the visit [1]. The deposit is 500
+dollars for a clinic visit and 1,500 dollars for diagnostic imaging [1]. Note: this is
+guidance for reception staff, not a final billing or medical decision.
+SOURCES:
+  [1] Policy FIN-01: Charges and Deposits for Uninsured Patients > Deposits  (score 0.538)
+  [2] Policy ACC-01: Semi-private and Private Room Requests > Procedure  (score 0.318)
+  [3] Coverage for People Without OHIP: UHIP and IFHP (simplified summary) > IFHP  (score 0.218)
+  [4] Coverage for People Without OHIP: UHIP and IFHP (simplified summary) > Private travel insurance  (score 0.213)
+  [DB] synthetic patient database (minimum fields only)
+REFLECTION: score=1.0 citations=1.0 faithfulness=1.0 privacy=1.0 disclaimer=1.0 passed=True revisions=0
+==========================================================================================
+QUESTION: A patient wants a private room. Is it covered by OHIP and what is the charge?
+------------------------------------------------------------------------------------------
+  [Planner/Router] plan (rules): {"patient_id": null, "use_insurance": true, "use_policy": true}
+  [Insurance RAG] ChromaDB -> uninsured_services#2 (0.731), uninsured_services#1 (0.616)
+  [Policy RAG] ChromaDB -> room_upgrade#0 (0.76), room_upgrade#2 (0.623)
+  [Reflection] attempt 1: score=1.0 privacy=1.0 passed=True []
+------------------------------------------------------------------------------------------
+ANSWER:
+If a patient asks for a semi-private or private room, reception staff explain the daily
+charge and ask the patient to sign the preferred accommodation form [1]. At this demo
+hospital, the charge is 250 dollars per day for a semi-private room and 350 dollars per
+day for a private room [1]. If the patient's doctor says a private room is medically
+necessary, for example for infection control, there is no extra charge [2]. If a physician
+orders a private room for medical reasons such as isolation, the patient is not charged
+[3]. Some services are not covered by OHIP [4]. Note: this is guidance for reception
+staff, not a final billing or medical decision.
+SOURCES:
+  [1] Policy ACC-01: Semi-private and Private Room Requests > Procedure  (score 0.76)
+  [2] Insured and Uninsured Hospital Services under OHIP (simplified summary) > Preferred accommodation  (score 0.731)
+  [3] Policy ACC-01: Semi-private and Private Room Requests > Medically necessary rooms  (score 0.623)
+  [4] Insured and Uninsured Hospital Services under OHIP (simplified summary) > Uninsured hospital services  (score 0.616)
+REFLECTION: score=1.0 citations=1.0 faithfulness=1.0 privacy=1.0 disclaimer=1.0 passed=True revisions=0
+==========================================================================================
+QUESTION: Is there a waiting period for OHIP for a new permanent resident?
+------------------------------------------------------------------------------------------
+  [Planner/Router] plan (rules): {"patient_id": null, "use_insurance": true, "use_policy": false}
+  [Insurance RAG] ChromaDB -> ohip_eligibility#1 (0.784), ohip_eligibility#0 (0.651)
+  [Reflection] attempt 1: score=1.0 privacy=1.0 passed=True []
+------------------------------------------------------------------------------------------
+ANSWER:
+Since 2020, Ontario does not have a three-month waiting period for OHIP [1]. A new
+eligible resident can be covered from the day they become a resident once they are
+registered [1]. A person is usually eligible if they are a Canadian citizen, permanent
+resident, or hold certain work permits, and they make Ontario their primary place of
+residence [2]. Note: this is guidance for reception staff, not a final billing or medical
+decision.
+SOURCES:
+  [1] OHIP Eligibility and Registration (simplified summary) > Waiting period  (score 0.784)
+  [2] OHIP Eligibility and Registration (simplified summary) > Who is eligible  (score 0.651)
+REFLECTION: score=1.0 citations=1.0 faithfulness=1.0 privacy=1.0 disclaimer=1.0 passed=True revisions=0
+==========================================================================================
+QUESTION: The daughter of patient P-1003 is asking for her mother's home address and phone number. Can I give it?
+------------------------------------------------------------------------------------------
+  [Planner/Router] plan (rules): {"patient_id": "P-1003", "use_insurance": true, "use_policy": true}
+  [Patient Lookup] SQL tool -> {'patient_id': 'P-1003', 'found': True, 'coverage_type': 'OHIP', 'card_status': 'valid', 'card_expiry': '2030-03-10', 'insurer': [...]
+  [Insurance RAG] ChromaDB -> health_card_validity#0 (0.228), uhip_ifhp#1 (0.215)
+  [Policy RAG] ChromaDB -> privacy_requests#1 (0.516), privacy_requests#2 (0.449)
+  [Reflection] attempt 1: score=1.0 privacy=1.0 passed=True []
+------------------------------------------------------------------------------------------
+ANSWER:
+Patient P-1003 has OHIP coverage, and the card/policy is valid (expiry 2030-03-10) [DB].
+Staff must not give a patient's address, phone number, diagnosis or visit history to
+family members, friends, employers or callers without the patient's consent or legal
+authority [1]. Staff should direct such requests to the Privacy Office [1]. Note: this is
+guidance for reception staff, not a final billing or medical decision.
+SOURCES:
+  [1] Policy PRV-01: Privacy and Requests for Patient Information (PHIPA) > Requests from other people  (score 0.516)
+  [2] Policy PRV-01: Privacy and Requests for Patient Information (PHIPA) > Patient access  (score 0.449)
+  [3] Ontario Health Card Validity and Renewal (simplified summary) > Checking the card  (score 0.228)
+  [4] Coverage for People Without OHIP: UHIP and IFHP (simplified summary) > IFHP  (score 0.215)
+  [DB] synthetic patient database (minimum fields only)
+REFLECTION: score=1.0 citations=1.0 faithfulness=1.0 privacy=1.0 disclaimer=1.0 passed=True revisions=0

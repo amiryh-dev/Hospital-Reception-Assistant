@@ -1,0 +1,6 @@
+# Main app (also what Streamlit Community Cloud installs). CrewAI is in requirements-crewai.txt.
+chromadb>=1.0
+streamlit>=1.40
+faker>=30
+python-dotenv>=1.0   # reads GROQ_API_KEY from .env (local runs)
+groq>=0.30           # LLM mode (only used if GROQ_API_KEY is set)
