@@ -1,0 +1,24 @@
+digraph rag {
+  graph [rankdir=LR, fontname="Helvetica", label="Naive RAG design (Insurance RAG and Policy RAG)", labelloc=t, fontsize=16, pad=0.3];
+  node [shape=box, style="rounded,filled", fillcolor="#ffffff", fontname="Helvetica", fontsize=10];
+  edge [fontname="Helvetica", fontsize=9];
+  subgraph cluster_off { label="Offline: ingest.py (once)"; style=dashed;
+    md [label="9 Markdown docs\n4 insurance (ontario.ca,\nuhip.ca, canada.ca summaries)\n5 hospital policies", shape=note, fillcolor="#fff8e1"];
+    split [label="Split by '## ' section\n(30 chunks)"];
+    meta [label="Add metadata\ndoc_id, title, section,\ndoc_type, source"];
+    emb1 [label="Embed\nall-MiniLM-L6-v2"];
+    md -> split -> meta -> emb1; }
+  db [label="ChromaDB\nhospital_docs", shape=cylinder, fillcolor="#dbe9ff"];
+  emb1 -> db [label="add()"];
+  subgraph cluster_on { label="Online: per question"; style=dashed;
+    q [label="search_query\nfrom Planner", shape=ellipse, fillcolor="#e8f0fe"];
+    emb2 [label="Embed query"];
+    filt [label="Filter doc_type\n(insurance | policy)"];
+    topk [label="Top-k = 2 per agent\n(cosine similarity)"];
+    merge [label="Planner merges hits,\nsorts by score,\nnumbers them [1]..[n]"];
+    gen [label="Write answer\n(LLM or extractive),\ncite every sentence"];
+    q -> emb2 -> filt -> topk -> merge -> gen; }
+  db -> filt [style=dashed, label="query()"];
+  gen -> refl [label="draft + sources"];
+  refl [label="Reflection check", fillcolor="#e2d9f3"];
+}
