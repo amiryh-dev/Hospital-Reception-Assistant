@@ -97,6 +97,12 @@ class Planner:
                     plan["patient_id"] = None  # never trust an ID the LLM invented
                 if plan["patient_id"]:
                     plan["use_insurance"] = plan["use_policy"] = True
+                # Safety net (added after the online evaluation): the LLM alone missed a needed RAG agent on
+                # 7 of 36 questions, so a worker is called if the LLM OR the keyword rules ask for it.
+                words = {w.lower() for w in re.findall(r"[A-Za-z]+", question)}
+                r_ins, r_pol = bool(words & INSURANCE_WORDS), bool(words & POLICY_WORDS)
+                plan["use_insurance"] = plan["use_insurance"] or r_ins
+                plan["use_policy"] = plan["use_policy"] or r_pol
                 if not plan["use_insurance"] and not plan["use_policy"]:
                     plan["use_insurance"] = plan["use_policy"] = True
                 return plan

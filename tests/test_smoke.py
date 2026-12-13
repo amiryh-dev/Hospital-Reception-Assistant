@@ -134,3 +134,17 @@ def test_unknown_patient_does_not_use_llm_writer(monkeypatch):
 if __name__ == "__main__":
     import pytest
     sys.exit(pytest.main(["-q", __file__]))
+
+
+def test_llm_plan_is_merged_with_keyword_rules(monkeypatch):
+    """Online evaluation: the LLM alone missed a needed RAG agent on 7/36 questions. The planner now calls a
+    worker if the LLM OR the keyword rules ask for it."""
+    import agents
+
+    def fake_llm(system, user, model=None, max_tokens=None):
+        return '{"patient_id": null, "use_insurance": false, "use_policy": true, "search_query": "x"}'
+
+    monkeypatch.setattr(agents, "llm_available", lambda: True)
+    monkeypatch.setattr(agents, "call_llm", fake_llm)
+    plan = agents.Planner().plan("Is a semi-private room covered by OHIP?")
+    assert plan["use_insurance"] and plan["use_policy"]
