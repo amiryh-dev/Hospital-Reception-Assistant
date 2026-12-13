@@ -29,10 +29,14 @@ def show(result):
         print("  [DB] synthetic patient database (minimum fields only)")
     r = result["reflection"]
     print(f"REFLECTION: score={r['score']} citations={r['citation_coverage']} faithfulness={r['faithfulness']} "
+          f"relevance={r['relevance']} "
           f"privacy={r['privacy']} disclaimer={r['disclaimer']} passed={r['passed']} revisions={result['revisions']}")
 
 
 if __name__ == "__main__":
+    import llm
+    if not llm.has_key():
+        sys.exit("GROQ_API_KEY is not set. This system works online only: add the key to .env (see .env.example).")
     bot = ReceptionAssistant()
     for q in (sys.argv[1:] or SAMPLES):
         res = bot.ask(q)

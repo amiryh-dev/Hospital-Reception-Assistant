@@ -1,4 +1,4 @@
-# Knowledge base sources (Role 2)
+# Knowledge base sources (Role 2: Kush Shashikantbhai Patel)
 
 The RAG knowledge base has 9 Markdown documents (30 chunks) in `docs/insurance/` and `docs/policies/`.
 Insurance documents are simplified, student-written summaries of public government pages (real field-specific
@@ -20,7 +20,8 @@ hospital internal policies are not public. **Check the official pages before any
 ## Other technical sources
 - ChromaDB documentation — https://docs.trychroma.com
 - Sentence-Transformers all-MiniLM-L6-v2 (default ChromaDB embedding) — https://huggingface.co/sentence-transformers/all-MiniLM-L6-v2
-- CrewAI documentation (Agents, Tasks, hierarchical process) — https://docs.crewai.com
+- LangGraph documentation (StateGraph, conditional edges, loops) — https://langchain-ai.github.io/langgraph/
+- LangChain documentation (tools, ChatGroq, Chroma vector store) — https://python.langchain.com/
 - Groq API documentation (models, deprecations, OpenAI-compatible chat API) — https://console.groq.com/docs/models
 - OpenAI gpt-oss open-weight models (gpt-oss-120b, gpt-oss-20b) — https://openai.com/index/introducing-gpt-oss/
 - Streamlit Community Cloud (free deployment, secrets) — https://docs.streamlit.io/deploy/streamlit-community-cloud
@@ -30,5 +31,5 @@ hospital internal policies are not public. **Check the official pages before any
 - Madaan et al. (2023), "Self-Refine: Iterative Refinement with Self-Feedback", NeurIPS.
 - Es et al. (2024), "RAGAS: Automated Evaluation of Retrieval Augmented Generation", EACL demo.
 
-Note: URLs were taken from the team's research notes; Role 2 should open each link once more before submission
+Note: URLs were taken from the team's research notes; Role 2 (Kush Shashikantbhai Patel) should open each link once more before submission
 to confirm it still works.

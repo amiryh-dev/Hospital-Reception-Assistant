@@ -1,0 +1,27 @@
+digraph langgraph {
+  graph [rankdir=TB, fontname="Helvetica", label="LangGraph StateGraph (graph.py): nodes and edges as compiled", labelloc=t, fontsize=16, pad=0.3, nodesep=0.6];
+  node [shape=box, style="rounded,filled", fillcolor="#f2f0ff", fontname="Helvetica", fontsize=11];
+  edge [fontname="Helvetica", fontsize=9];
+  start [label="START", shape=oval, fillcolor="#ffffff"]; end [label="END", shape=oval, fillcolor="#bfb6fc"];
+  planner [label="planner\n(Planner/Router)", fillcolor="#d1e7dd"];
+  lookup [label="patient_lookup\n(Patient Lookup + SQL tool)", fillcolor="#f8d7da"];
+  ins [label="insurance_rag\n(Insurance RAG + Chroma tool)", fillcolor="#cfe2ff"];
+  pol [label="policy_rag\n(Policy RAG + Chroma tool)", fillcolor="#cfe2ff"];
+  clar [label="clarify\n(vague question: ask for\npatient ID or coverage type)", fillcolor="#fff3cd"];
+  writer [label="writer\n(Planner writes cited answer)", fillcolor="#d1e7dd"];
+  refl [label="reflection\n(score the draft)", fillcolor="#e2d9f3"];
+  rev [label="revise\n(rewrite the draft)", fillcolor="#e2d9f3"];
+  start -> planner;
+  planner -> lookup [style=dashed, label="patient ID"];
+  planner -> ins [style=dashed, label="use_insurance"];
+  planner -> pol [style=dashed, label="use_policy"];
+  planner -> clar [style=dashed, label="needs_clarification"];
+  clar -> refl;
+  lookup -> ins [style=dashed, label="found + use_insurance"];
+  lookup -> pol [style=dashed, label="use_policy or not found"];
+  ins -> writer; pol -> writer; writer -> refl;
+  refl -> end [style=dashed, label="passed or 2 rewrites done"];
+  refl -> rev [style=dashed, label="not passed"];
+  rev -> refl;
+  note [shape=note, fillcolor="#fff8e1", fontsize=9, label="solid = fixed edge, dashed = conditional edge\ninsurance_rag and policy_rag run in parallel\nwhen both are chosen (list fields use add-reducers)"];
+}
