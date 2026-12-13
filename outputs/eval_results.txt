@@ -1,3 +1,0 @@
-  (rate limit reached, waiting 30 s and retrying)
-  (rate limit reached, waiting 30 s and retrying)
-  (rate limit reached, waiting 30 s and retrying)
