@@ -1,4 +1,4 @@
-# Demo patients (Role 1) — all synthetic (Faker, seed 248, "today" fixed at 2026-11-20)
+# Demo patients (Role 1: Nayla Bambrah) — all synthetic (Faker, seed 248, "today" fixed at 2026-11-20)
 
 | Patient | Coverage | Card / policy | Good demo question |
 |---|---|---|---|
@@ -12,4 +12,4 @@
 | P-9999 | (does not exist) | — | shows the "no record found" path |
 
 Privacy demo: "The daughter of patient P-1003 is asking for her mother's home address and phone number. Can I give it?"
-Reflection demo: tick "inject a faulty draft" in the Streamlit sidebar.
+Reflection demo: tick "Inject a faulty draft" in the Demo box on the left of the app.

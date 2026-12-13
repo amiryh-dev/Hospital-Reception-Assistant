@@ -1,6 +1,10 @@
-# Main app (also what Streamlit Community Cloud installs). CrewAI is in requirements-crewai.txt.
+# Main app (also what Streamlit Community Cloud installs).
+langgraph>=1.0          # agent orchestration: StateGraph with conditional routing + reflection loop (graph.py)
+langchain-core>=1.0     # LangChain tools, messages, retriever interface
+langchain-groq>=1.0     # LangChain chat model for Groq (required: the system is online only, needs GROQ_API_KEY)
+langchain-chroma>=1.0   # LangChain vector store over ChromaDB (RAG)
 chromadb>=1.0
 streamlit>=1.40
 faker>=30
-python-dotenv>=1.0   # reads GROQ_API_KEY from .env (local runs)
-groq>=0.30           # LLM mode (only used if GROQ_API_KEY is set)
+python-dotenv>=1.0      # reads GROQ_API_KEY from .env (local runs)
+pytest>=8               # runs the smoke tests in tests/

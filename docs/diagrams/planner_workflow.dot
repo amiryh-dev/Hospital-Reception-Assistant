@@ -1,16 +1,20 @@
 digraph planner {
-  graph [rankdir=TB, fontname="Helvetica", label="Planner / Router workflow", labelloc=t, fontsize=16, pad=0.3];
+  graph [rankdir=TB, fontname="Helvetica", label="Planner / Router workflow (LangGraph nodes planner + writer)", labelloc=t, fontsize=16, pad=0.3];
   node [shape=box, style="rounded,filled", fillcolor="#ffffff", fontname="Helvetica", fontsize=10];
   edge [fontname="Helvetica", fontsize=9];
-  q [label="Question", shape=ellipse, fillcolor="#e8f0fe"];
+  q [label="Question (graph state)", shape=ellipse, fillcolor="#e8f0fe"];
   pid [label="Regex: find patient ID P-####"];
-  llm [label="LLM available?", shape=diamond, fillcolor="#fff3cd"];
-  lp [label="LLM JSON plan (gpt-oss-20b)\nvalidate: bools, real ID only"];
-  rp [label="Keyword rules\nINSURANCE_WORDS / POLICY_WORDS"];
+  lp [label="LLM JSON plan (ChatGroq gpt-oss-20b)\nvalidate: bools; only an ID that is in the question;\nneeds_clarification flag"];
+  rp [label="Keyword safety net\nINSURANCE_WORDS / POLICY_WORDS"];
+  mg [label="Merge: call a RAG agent if the LLM\nOR the keyword rules ask for it"];
+  err [label="API error -> LLMError\n(UI shows the error, no answer)", fillcolor="#f8d7da"];
   both [label="Patient ID present or\nno agent chosen -> call both RAG agents"];
-  run [label="Run chosen workers\nPatient Lookup · Insurance RAG · Policy RAG"];
-  w [label="write_answer(): LLM (gpt-oss-120b) or extractive\n[n] / [DB] citation per sentence + disclaimer"];
-  r [label="Reflection loop", fillcolor="#e2d9f3"];
-  q -> pid -> llm; llm -> lp [label="yes"]; llm -> rp [label="no"]; lp -> both [label="ok"]; lp -> rp [label="bad JSON / error", style=dashed];
-  rp -> both -> run -> w -> r;
+  vag [label="needs_clarification and no patient ID?\n(vague: 'Will they be charged?')", shape=diamond, fillcolor="#fff3cd"];
+  cl [label="clarify node: fixed answer, no search, no LLM\n\"please give the patient ID or coverage type\"", fillcolor="#fff3cd"];
+  run [label="LangGraph conditional edge (route_after_planner)\n-> patient_lookup | insurance_rag | policy_rag\n(RAG nodes run in parallel)"];
+  w [label="writer node: write_answer()\nLLM gpt-oss-120b: [n] / [DB] citation per sentence\n+ disclaimer, or the fixed\n\"not in the knowledge base\" sentence"];
+  r [label="reflection node (loop)", fillcolor="#e2d9f3"];
+  q -> pid -> lp; lp -> mg [label="ok"]; rp -> mg; lp -> err [label="API error / bad JSON", style=dashed];
+  mg -> both -> vag; vag -> run [label="no"]; vag -> cl [label="yes"]; cl -> r;
+  run -> w -> r;
 }

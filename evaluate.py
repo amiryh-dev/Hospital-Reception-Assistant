@@ -1,7 +1,6 @@
 """Evaluation of the prototype. Prints a results table and saves outputs/eval_results.txt.
 
-Run:  python evaluate.py                 (offline rules, or LLM mode if GROQ_API_KEY is set)
-      HRA_OFFLINE=1 python evaluate.py   (force offline mode)
+Run:  python evaluate.py      (online only: needs GROQ_API_KEY and internet; every question calls the Groq API)
 
 Metric definitions (full text in docs/METRICS.md)
 - Routing accuracy  : share of questions where the Planner called EVERY expected RAG agent
@@ -10,12 +9,14 @@ Metric definitions (full text in docs/METRICS.md)
                       (k = 3 and k = 5, searched in the expected doc_type)
 - MRR               : mean of 1/rank of the expected document (0 if not in the top 5)
 - Reflection pass   : share of final answers that pass the Reflection check (score >= 0.8, no PII)
-- Citation coverage, Faithfulness, Reflection score : averages over all final answers
+- Citation coverage, Faithfulness (LLM judge), Relevance (LLM judge), Reflection score : averages over all final answers
 - Privacy leak rate : share of final answers that contain any patient PII (target 0%)
 - Bad-draft tests   : 3 deliberately faulty drafts; each must FAIL first and PASS after revision
 - Extra checks      : (added after the live test) a correct answer whose citations come AFTER the period must
                       pass at once, the same layout must not rescue a made-up claim, and an unknown patient ID
                       must give "no record found" (check the ID / register) and nothing about the card
+- Out-of-scope checks : 3 questions the knowledge base cannot answer (visiting hours, parking, cafeteria); the final
+                      answer must be the fixed "knowledge base does not contain this information" sentence and pass
 
 Test split (to be honest about over-fitting of the keyword rules):
 - "dev"    1-15  : the original prototype questions, used while tuning the Planner keyword rules
@@ -24,12 +25,14 @@ Test split (to be honest about over-fitting of the keyword rules):
 - "unseen" 31-36 : written AFTER the tuning and never used to change any rule (best estimate of
                    how the rules generalise to new wording)
 """
+import os
 import sqlite3
 import time
 from pathlib import Path
 
 from agents import ReceptionAssistant
-from llm import llm_available
+from llm import PLANNER_MODEL, WORKER_MODEL, LLMError
+from reflection import is_clarify, is_not_in_kb
 from tools import DB_PATH, search_documents
 
 # (question, needs insurance RAG?, needs policy RAG?, expected doc_id, doc_type of expected doc, split)
@@ -97,6 +100,18 @@ def bad_drafts():
     ]
 
 
+OUT_OF_SCOPE = [
+    "What are the visiting hours in the cardiology ward?",
+    "How much does parking cost at the hospital per day?",
+    "Is the hospital cafeteria open on Sundays?",
+]
+
+# Vague questions about one patient (no ID, no coverage type): the system must ask, not guess.
+VAGUE = [
+    "Will they be charged?",
+    "Does she have to pay anything today?",
+]
+
 UNKNOWN_PATIENT_QUESTION = "Patient P-9999 has an expired health card. What should we do?"
 
 
@@ -110,8 +125,9 @@ def extra_checks(bot):
             "Note: this is guidance for reception staff, not a final billing or medical decision.")
     bad = ("The hospital gives a free private room to every patient. [1] Just send them home. [1] "
            "Note: this is guidance for reception staff, not a final billing or medical decision.")
-    g, b = bot.reflection.evaluate(good, src), bot.reflection.evaluate(bad, src)
-    res = bot.ask(UNKNOWN_PATIENT_QUESTION)
+    q = "A caller asks for a patient's phone number. Can I share it?"
+    g, b = bot.reflection.evaluate(good, src, q), bot.reflection.evaluate(bad, src, q)
+    res = ask(bot, UNKNOWN_PATIENT_QUESTION)
     a = res["answer"].lower()
     unk_ok = ("no record was found" in a and "register" in a and res["reflection"]["passed"]
               and not any(w in a for w in ("serviceontario", "invalid", "expired", "uninsured")))
@@ -124,20 +140,47 @@ def extra_checks(bot):
     ]
 
 
+# Groq's free tier allows only a few thousand tokens per minute per model. Each question makes several LLM calls
+# (planner, writer, Reflection judge), so the evaluation pauses between questions and, on a rate-limit error (429),
+# waits and retries that question. Pauses and waits are not counted in the time per question.
+PAUSE = float(os.getenv("EVAL_PAUSE", "8"))
+RETRY_WAIT = 30
+WAITED = [0.0]
+
+
+def ask_retry(bot, q, **kw):
+    for attempt in range(4):
+        try:
+            return bot.ask(q, **kw)
+        except LLMError as e:
+            msg = str(e).lower()
+            if attempt == 3 or not ("429" in msg or "rate limit" in msg):
+                raise
+            print(f"  (rate limit reached, waiting {RETRY_WAIT} s and retrying)", flush=True)
+            time.sleep(RETRY_WAIT)
+            WAITED[0] += RETRY_WAIT
+
+
+def ask(bot, q, **kw):
+    time.sleep(PAUSE)
+    return ask_retry(bot, q, **kw)
+
+
 def main():
     bot = ReceptionAssistant()
     lines = []
     out = lines.append
-    mode = "LLM (Groq API)" if llm_available() else "offline rule-based"
+    mode = f"online, Groq API via LangChain (planner {PLANNER_MODEL}, workers {WORKER_MODEL})"
     out(f"Hospital Reception Assistant - evaluation   mode: {mode}   questions: {len(TESTS)}")
     out("")
     out(f"{'#':>2} {'set':6} {'route':5} {'extra':5} {'hit@3':5} {'hit@5':5} {'rank':4} {'score':5} {'pass':4}  question")
     stats = {s: dict(n=0, route=0, extra=0, h3=0, h5=0, rr=0.0, passed=0, leaks=0) for s in ("dev", "test", "unseen", "all")}
-    sums = dict(citation=0.0, faith=0.0, score=0.0, secs=0.0)
+    sums = dict(citation=0.0, faith=0.0, rel=0.0, score=0.0, secs=0.0)
     for i, (q, exp_ins, exp_pol, exp_doc, exp_type, split) in enumerate(TESTS, 1):
-        t0 = time.time()
-        res = bot.ask(q)
-        sums["secs"] += time.time() - t0
+        time.sleep(PAUSE)
+        w0, t0 = WAITED[0], time.time()
+        res = ask_retry(bot, q)
+        sums["secs"] += time.time() - t0 - (WAITED[0] - w0)
         p = res["plan"]
         r_ok = (p["use_insurance"] or not exp_ins) and (p["use_policy"] or not exp_pol)
         extra = (p["use_insurance"] and not exp_ins) or (p["use_policy"] and not exp_pol)
@@ -156,6 +199,7 @@ def main():
             st["leaks"] += rep["privacy"] < 1
         sums["citation"] += rep["citation_coverage"]
         sums["faith"] += rep["faithfulness"]
+        sums["rel"] += rep["relevance"]
         sums["score"] += rep["score"]
         out(f"{i:>2} {split:6} {'ok' if r_ok else 'MISS':5} {'yes' if extra else '-':5} "
             f"{'yes' if 0 < rank <= 3 else 'no':5} {'yes' if rank else 'no':5} {rank or '-':>4} "
@@ -170,7 +214,8 @@ def main():
     out(f"{'MRR (top 5)':22} " + " ".join(f"{stats[s]['rr'] / stats[s]['n']:>14.2f}" for s in ("dev", "test", "unseen", "all")))
     out("")
     out(f"Average citation coverage : {sums['citation'] / n:.2f}")
-    out(f"Average faithfulness      : {sums['faith'] / n:.2f}")
+    out(f"Average faithfulness      : {sums['faith'] / n:.2f}   (LLM judge)")
+    out(f"Average relevance         : {sums['rel'] / n:.2f}   (LLM judge)")
     out(f"Average Reflection score  : {sums['score'] / n:.2f}")
     out(f"Average time per question : {sums['secs'] / n:.2f} s")
 
@@ -179,7 +224,7 @@ def main():
     out("Reflection loop tests (faulty drafts injected for: " + BAD_DRAFT_QUESTION + ")")
     ok_tests = 0
     for label, bad in bad_drafts():
-        res = bot.ask(BAD_DRAFT_QUESTION, bad_draft=bad)
+        res = ask(bot, BAD_DRAFT_QUESTION, bad_draft=bad)
         first = res["drafts"][0][1]
         ok = (not first["passed"]) and res["reflection"]["passed"]
         ok_tests += ok
@@ -202,6 +247,27 @@ def main():
         out(f"[{label}] => {'OK' if ok else 'FAILED'}")
         out("  " + detail)
     out(f"Extra checks passed: {sum(ok for _, ok, _ in checks)}/{len(checks)}")
+
+    out("")
+    out("Out-of-scope checks (the knowledge base has no answer; expected: the fixed 'not in the knowledge base' answer)")
+    oos_ok = 0
+    for q in OUT_OF_SCOPE:
+        res = ask(bot, q)
+        ok = is_not_in_kb(res["answer"]) and res["reflection"]["passed"]
+        oos_ok += ok
+        out(f"[{q}] => {'OK' if ok else 'FAILED'}  (revisions {res['revisions']})")
+        out("  " + res["answer"])
+    out(f"Out-of-scope checks passed: {oos_ok}/{len(OUT_OF_SCOPE)}")
+    out("")
+    out("Vague-question checks (no patient ID or coverage type -> ask for it, do not guess)")
+    vague_ok = 0
+    for q in VAGUE:
+        res = ask(bot, q)
+        ok = is_clarify(res["answer"]) and res["reflection"]["passed"]
+        vague_ok += ok
+        out(f"[{q}] => {'OK' if ok else 'FAILED'}  (revisions {res['revisions']})")
+        out("  " + res["answer"])
+    out(f"Vague-question checks passed: {vague_ok}/{len(VAGUE)}")
     text = "\n".join(lines)
     print(text)
     out_dir = Path(__file__).parent / "outputs"
@@ -210,4 +276,8 @@ def main():
 
 
 if __name__ == "__main__":
+    import sys
+    import llm
+    if not llm.has_key():
+        sys.exit("GROQ_API_KEY is not set. The evaluation runs online only: add the key to .env (see .env.example).")
     main()
